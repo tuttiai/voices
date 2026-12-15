@@ -42,7 +42,7 @@
       "version": "0.2.0",
       "author": "tuttiai",
       "permissions": ["network"],
-      "tools_count": 23,
+      "tools_count": 27,
       "tags": ["github", "git", "issues", "pull-requests", "code"]
     },
     {
