@@ -51,6 +51,7 @@ Before every edit, verify all of the following:
 - [ ] Conventional Commit message with the package scope
 - [ ] No `console.log` — use the pino logger
 - [ ] CHANGELOG.md updated under `[Unreleased]`
+- [ ] No obfuscated or padded blob added to a config file — see **Source integrity**
 
 ---
 
@@ -125,6 +126,45 @@ const AgentConfigSchema: z.ZodType<AgentConfig> = z.object({ /* … */ });
 ## Security
 
 Every rule here blocks a merge.
+
+### Source integrity: check before every commit and every PR
+
+A config file a toolchain loads (`eslint.config.js`, `astro.config.mjs`, `vite.config.ts` and the
+like) is a Node module, so code hidden in one runs on an ordinary `npm run lint` or build.
+
+The route to understand is this one: **a merge commit is recreated with a payload and pushed over
+the real one.** The content is in neither parent, so it never appears in the PR's "Files changed"
+tab, because GitHub diffs a branch against its base, not the merge result. Reading the PR diff
+will not catch it, however carefully it is read.
+
+`scripts/hooks/source-integrity.mjs` in the workspace runs automatically before any
+`git commit`, `git push` or `gh pr create` and checks two things:
+
+| Check | What it looks for |
+|---|---|
+| Payload | Obfuscation structure anywhere, plus `eval`, `createRequire`, process spawning **in a file a toolchain executes** |
+| Evil merge | Any merge commit in the outgoing range that changes a file present in **neither** parent |
+
+It denies on conclusive evidence in an executable config and asks on everything else, because a
+legitimate conflict resolution is indistinguishable from an evil merge.
+
+**What you must do, whether or not the hook fires:**
+
+- **Never dismiss an integrity prompt without opening the file.** Scroll to the end of the flagged
+  line. Payloads of this kind are padded with whitespace so they sit off the right-hand edge of
+  the editor.
+- **If it fires, stop.** Do not run the project's lint, build, dev server or tests until the file
+  is clean. Those are the triggers, not the defence.
+- **Read a config file's first and last lines** whenever you touch one. A `createRequire(import.meta.url)`
+  prologue in an ESM config is the prologue such a payload needs and almost nothing else does.
+- **Never add an obfuscated, minified or base64 blob to a config file.** If a tool genuinely needs
+  one, it goes in its own file with a comment saying where it came from.
+- **A clean PR diff is not evidence the merge is clean.** To check a merge, use
+  `git show --cc <sha>`, which shows only what differs from every parent.
+
+The hook is a net, not a guarantee. It matches the payloads in its test fixtures
+(`scripts/test-integrity.mjs`), and a different obfuscator will need a new pattern, so **a quiet
+hook is not a clean bill of health.**
 
 ### Secrets
 
@@ -305,6 +345,8 @@ other automated-authorship marker — to any commit, PR body, amend, or rebase m
 - [ ] CHANGELOG.md updated
 - [ ] Docs updated if behaviour changed
 - [ ] No `.env` committed, no `console.log`, no TODO/FIXME, no commented-out code
+- [ ] Source-integrity check passed, and any prompt it raised was opened and read, not dismissed
+- [ ] `git show --cc <merge>` clean for every merge commit you are pushing
 
 ### Versioning
 
